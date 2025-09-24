@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Decision Tree on Noisy Quadratic Data</title>
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+</head>
+<body>
+    <h2>Decision Tree on Noisy Quadratic Data</h2>
+    <div style="display: flex; flex-direction: row; gap: 30px;">
+        <div id="plot" style="width: 800px; height: 500px;"></div>
+        <div id="residuals-plot" style="width: 800px; height: 500px;"></div>
+    </div>
+    <script>
+        // Generate Gaussian noise using Box-Muller transform
+        function randomNormal(mean = 0, std = 1) {
+            let u = 0, v = 0;
+            while(u === 0) u = Math.random(); // Converting [0,1) to (0,1)
+            while(v === 0) v = Math.random();
+            let num = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+            return num * std + mean;
+        }
+
+        // Generate noisy quadratic data
+        function getData() {
+            const X = [];
+            const y_true = [];
+            const y = [];
+            const n = 200;
+            for (let i = 0; i < n; i++) {
+                const x = -5 + 10 * i / (n - 1);
+                X.push(x);
+                const trueVal = 2 * x * x + 3 * x + 5;
+                y_true.push(trueVal);
+                // Gaussian noise with mean 0, stddev 4
+                const noise = randomNormal(0, 4);
+                y.push(trueVal + noise);
+            }
+            return { X, y_true, y };
+        }
+
+        // Simple decision tree regressor (stump-based, for demo only)
+        function decisionTreePredict(X, y, maxDepth = 4, minSamplesSplit = 10) {
+            // For simplicity, use a recursive median split (not a real sklearn tree)
+            function split(xArr, yArr, depth) {
+                if (depth === 0 || xArr.length < minSamplesSplit) {
+                    const mean = yArr.reduce((a, b) => a + b, 0) / yArr.length;
+                    return { type: 'leaf', value: mean };
+                }
+                // Find best split (here, just median)
+                const sorted = xArr.map((x, i) => [x, yArr[i]]).sort((a, b) => a[0] - b[0]);
+                const mid = Math.floor(sorted.length / 2);
+                const leftX = sorted.slice(0, mid).map(z => z[0]);
+                const leftY = sorted.slice(0, mid).map(z => z[1]);
+                const rightX = sorted.slice(mid).map(z => z[0]);
+                const rightY = sorted.slice(mid).map(z => z[1]);
+                const splitVal = sorted[mid][0];
+                return {
+                    type: 'node',
+                    splitVal,
+                    left: split(leftX, leftY, depth - 1),
+                    right: split(rightX, rightY, depth - 1)
+                };
+            }
+            function predictOne(tree, x) {
+                if (tree.type === 'leaf') return tree.value;
+                if (x < tree.splitVal) return predictOne(tree.left, x);
+                return predictOne(tree.right, x);
+            }
+            const tree = split(X, y, maxDepth);
+            return X.map(x => predictOne(tree, x));
+        }
+
+        const { X, y_true, y } = getData();
+        const y_pred = decisionTreePredict(X, y, 4, 10);
+
+        const traceNoisy = {
+            x: X,
+            y: y,
+            mode: 'markers',
+            name: 'Noisy Data',
+            marker: { color: 'blue', opacity: 0.5 }
+        };
+        const traceTrue = {
+            x: X,
+            y: y_true,
+            mode: 'lines',
+            name: 'True Quadratic',
+            line: { color: 'green', width: 2 }
+        };
+        const tracePred = {
+            x: X,
+            y: y_pred,
+            mode: 'lines',
+            name: 'Decision Tree Prediction',
+            line: { color: 'red', width: 2 }
+        };
+        const layout = {
+            xaxis: { range: [-5, 5], title: 'X' },
+            yaxis: { range: [-2, 15], title: 'y' },
+            title: 'Decision Tree on Noisy Quadratic Data',
+            legend: { x: 0.01, y: 0.99 },
+            plot_bgcolor: '#f8f8f8',
+            width: 800,
+            height: 500
+        };
+
+        // Residuals and tree fit to residuals (must be defined before use)
+        const residuals = y.map((val, i) => val - y_pred[i]);
+    const residualTreePred = decisionTreePredict(X, residuals, 8, 5);
+
+        // Improved prediction: original prediction + tree fit to residuals
+        const improved_pred = y_pred.map((val, i) => val + residualTreePred[i]);
+        const traceImprovedPred = {
+            x: X,
+            y: improved_pred,
+            mode: 'lines',
+            name: 'Prediction + Residual Tree',
+            line: { color: 'purple', width: 2, dash: 'dash' }
+        };
+        Plotly.newPlot('plot', [traceNoisy, traceTrue, tracePred, traceImprovedPred], layout);
+
+        // Residuals plot (right)
+        const traceResiduals = {
+            x: X,
+            y: residuals,
+            mode: 'markers',
+            name: 'Residuals',
+            marker: { color: 'red', size: 6 }
+        };
+        const traceResidualTree = {
+            x: X,
+            y: residualTreePred,
+            mode: 'lines',
+            name: 'Tree Fit to Residuals',
+            line: { color: 'purple', width: 2 }
+        };
+        const layoutResiduals = {
+            xaxis: { range: [-5, 5], title: 'X' },
+            yaxis: { title: 'Residuals / Prediction' },
+            title: 'Residuals and Tree Fit',
+            legend: { x: 0.01, y: 0.99 },
+            plot_bgcolor: '#f8f8f8',
+            width: 800,
+            height: 500
+        };
+        Plotly.newPlot('residuals-plot', [traceResiduals, traceResidualTree], layoutResiduals);
+    </script>
+</body>
+</html>
